@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>群馬県 犯罪オープンデータ ダッシュボード</title>
+  <meta name="description" content="群馬県警察が公開する街頭犯罪オープンデータ（ひったくり・車上ねらいなど7種）の可視化ダッシュボード">
+  <meta property="og:title" content="群馬県 犯罪オープンデータ ダッシュボード">
+  <meta property="og:description" content="群馬県警察が公開する街頭犯罪オープンデータの可視化ダッシュボード">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="data/crimes.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:           #f4f5f7;
+      --card:         #ffffff;
+      --border:       #e2e5ea;
+      --text:         #111827;
+      --text-muted:   #6b7280;
+      --accent:       #1d4ed8;
+      --accent-light: #dbeafe;
+
+      --c-hittakuri:  #ef4444;
+      --c-shajou:     #f97316;
+      --c-buhin:      #eab308;
+      --c-jidouhanbaiki: #22c55e;
+      --c-jidousha:   #3b82f6;
+      --c-auto:       #a855f7;
+      --c-jitensha:   #14b8a6;
+    }
+    body {
+      font-family: 'Helvetica Neue', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', Meiryo, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* ===== Layout ===== */
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
+
+    /* ===== Header ===== */
+    .header {
+      background: white;
+      border-bottom: 1px solid var(--border);
+      padding: 14px 0;
+      position: sticky; top: 0; z-index: 100;
+      box-shadow: 0 1px 4px rgba(0,0,0,.06);
+    }
+    .header-inner {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 8px;
+    }
+    .header-brand { display: flex; align-items: center; gap: 10px; }
+    .header-icon {
+      width: 36px; height: 36px; border-radius: 8px;
+      background: var(--accent); color: white;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; flex-shrink: 0;
+    }
+    .header-title  { font-size: 17px; font-weight: 800; letter-spacing: -.4px; }
+    .header-sub    { font-size: 11px; color: var(--text-muted); }
+    .header-meta   { font-size: 11px; color: var(--text-muted); text-align: right; line-height: 1.6; }
+
+    /* ===== Year Selector ===== */
+    .year-bar { background: white; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .year-tabs { display: flex; padding: 0 20px; }
+    .year-tab {
+      padding: 11px 14px; font-size: 13px; font-weight: 500;
+      color: var(--text-muted); background: none; border: none;
+      border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap;
+      transition: color .15s;
+    }
+    .year-tab:hover { color: var(--accent); }
+    .year-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+
+    /* ===== Main ===== */
+    .main { padding: 24px 0 40px; }
+
+    /* ===== Card ===== */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card-title {
+      font-size: 12px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .6px; color: var(--text-muted); margin-bottom: 16px;
+    }
+
+    /* ===== Summary Grid ===== */
+    .summary-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px;
+    }
+    .sum-label  { font-size: 11px; color: var(--text-muted); margin-bottom: 5px; }
+    .sum-value  { font-size: 30px; font-weight: 800; letter-spacing: -1px; line-height: 1; margin-bottom: 6px; }
+    .sum-value.medium { font-size: 20px; }
+    .sum-change { font-size: 12px; font-weight: 600; }
+    .ch-up   { color: #ef4444; }
+    .ch-down { color: #16a34a; }
+    .ch-flat { color: var(--text-muted); }
+
+    /* ===== Charts Grid ===== */
+    .row { display: grid; gap: 16px; margin-bottom: 24px; }
+    .row-31 { grid-template-columns: 3fr 2fr; }
+    .row-2  { grid-template-columns: 1fr 1fr; }
+    .row-1  { grid-template-columns: 1fr; }
+
+    /* ===== Donut ===== */
+    .donut-layout { display: grid; grid-template-columns: 180px 1fr; gap: 20px; align-items: center; }
+    .donut-wrap { position: relative; }
+    .donut-center {
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center; pointer-events: none;
+    }
+    .donut-center-val   { font-size: 22px; font-weight: 800; line-height: 1; }
+    .donut-center-label { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+
+    /* ===== Legend ===== */
+    .legend { display: flex; flex-direction: column; gap: 9px; }
+    .legend-row { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+    .legend-name { flex: 1; color: var(--text); }
+    .legend-cnt  { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .legend-pct  { color: var(--text-muted); min-width: 38px; text-align: right; font-size: 11px; }
+
+    /* ===== Horizontal Bar ===== */
+    .hbar-list { display: flex; flex-direction: column; gap: 8px; }
+    .hbar-row  { display: flex; align-items: center; gap: 8px; }
+    .hbar-lbl  { font-size: 12px; color: var(--text-muted); text-align: right; min-width: 72px; }
+    .hbar-track { flex: 1; height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+    .hbar-fill  { height: 100%; border-radius: 4px; transition: width .4s ease; }
+    .hbar-cnt   { font-size: 12px; font-weight: 700; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+
+    /* ===== Rank Table ===== */
+    .rank-tbl { width: 100%; border-collapse: collapse; }
+    .rank-tbl th {
+      font-size: 11px; font-weight: 600; color: var(--text-muted); text-align: left;
+      padding: 4px 8px 8px; border-bottom: 1px solid var(--border);
+    }
+    .rank-tbl th:last-child { text-align: right; }
+    .rank-tbl td { padding: 8px; font-size: 13px; border-bottom: 1px solid var(--border); }
+    .rank-tbl td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .rank-tbl tr:last-child td { border-bottom: none; }
+    .rank-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 20px; height: 20px; border-radius: 50%;
+      font-size: 10px; font-weight: 700; background: var(--bg); color: var(--text-muted);
+    }
+    .r1 { background: #f59e0b; color: white; }
+    .r2 { background: #9ca3af; color: white; }
+    .r3 { background: #b87333; color: white; }
+
+    /* ===== Chart canvas max height ===== */
+    .chart-wrap canvas { max-height: 260px; }
+    .chart-wrap-tall canvas { max-height: 320px; }
+
+    /* ===== No data ===== */
+    .no-data { text-align: center; padding: 60px 20px; color: var(--text-muted); }
+    .no-data-icon  { font-size: 48px; margin-bottom: 16px; }
+    .no-data-title { font-size: 20px; font-weight: 700; color: var(--text); margin-bottom: 8px; }
+    .no-data-code  {
+      font-family: 'Courier New', monospace; font-size: 13px;
+      background: var(--bg); border: 1px solid var(--border);
+      padding: 8px 16px; border-radius: 6px; display: inline-block; margin-top: 12px;
+    }
+
+    /* ===== Footer ===== */
+    .footer {
+      border-top: 1px solid var(--border); padding: 20px 0;
+      font-size: 12px; color: var(--text-muted);
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 900px) {
+      .row-31 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .summary-grid { grid-template-columns: 1fr; }
+      .row-2  { grid-template-columns: 1fr; }
+      .donut-layout { grid-template-columns: 1fr; }
+      .donut-wrap { max-width: 200px; margin: 0 auto; }
+      .header-meta { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ===== Header ===== -->
+<header class="header">
+  <div class="container">
+    <div class="header-inner">
+      <div class="header-brand">
+        <div class="header-icon">🚔</div>
+        <div>
+          <div class="header-title">群馬県 犯罪オープンデータ</div>
+          <div class="header-sub">街頭犯罪ダッシュボード（ひったくり・車上ねらいなど7種）</div>
+        </div>
+      </div>
+      <div class="header-meta" id="header-meta">読み込み中…</div>
+    </div>
+  </div>
+</header>
+
+<!-- ===== Year Selector ===== -->
+<nav class="year-bar">
+  <div class="year-tabs" id="year-tabs"></div>
+</nav>
+
+<!-- ===== Main ===== -->
+<main class="main">
+  <div class="container">
+
+    <!-- No data message -->
+    <div id="no-data" style="display:none">
+      <div class="no-data">
+        <div class="no-data-icon">📊</div>
+        <div class="no-data-title">データが見つかりません</div>
+        <p>以下のスクリプトを実行してデータファイルを生成してください。</p>
+        <div class="no-data-code">cd gunma_data &nbsp;;&nbsp; .\scripts\download.ps1</div>
+      </div>
+    </div>
+
+    <div id="dashboard">
+      <!-- Summary Cards -->
+      <div class="summary-grid" id="summary-cards"></div>
+
+      <!-- Row 1: Donut + Yearly Trend -->
+      <div class="row row-31">
+        <div class="card">
+          <div class="card-title">犯罪種別 構成比</div>
+          <div class="donut-layout">
+            <div class="donut-wrap">
+              <canvas id="chart-donut"></canvas>
+              <div class="donut-center">
+                <div class="donut-center-val" id="donut-total">—</div>
+                <div class="donut-center-label">総件数</div>
+              </div>
+            </div>
+            <div class="legend" id="donut-legend"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">年次推移（件数）</div>
+          <div class="chart-wrap-tall">
+            <canvas id="chart-yearly"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 2: Monthly -->
+      <div class="row row-1">
+        <div class="card">
+          <div class="card-title">月別 発生傾向</div>
+          <div class="chart-wrap">
+            <canvas id="chart-monthly"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 3: Hourly + Place -->
+      <div class="row row-2">
+        <div class="card">
+          <div class="card-title">時間帯別 発生状況</div>
+          <div class="chart-wrap">
+            <canvas id="chart-hourly"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">発生場所 上位10</div>
+          <div class="chart-wrap">
+            <canvas id="chart-place"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 4: Station + City -->
+      <div class="row row-2">
+        <div class="card">
+          <div class="card-title">管轄警察署 別件数</div>
+          <div class="hbar-list" id="station-bars"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">市区町村 別件数 上位15</div>
+          <table class="rank-tbl">
+            <thead>
+              <tr><th style="width:28px"></th><th>市区町村</th><th>件数</th></tr>
+            </thead>
+            <tbody id="city-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<!-- ===== Footer ===== -->
+<footer class="footer">
+  <div class="container">
+    <p>データ出典:
+      <a href="https://www.police.pref.gunma.jp/28701.html" target="_blank" rel="noopener">群馬県警察 犯罪オープンデータ</a>
+      （ひったくり・車上ねらい・部品ねらい・自動販売機ねらい・自動車盗・オートバイ盗・自転車盗）
+    </p>
+    <p style="margin-top:4px">本ダッシュボードは公開オープンデータを個人が可視化したものです。</p>
+  </div>
+</footer>
+
+<script>
+// =====================================================================
+//  Config
+// =====================================================================
+const CRIME_TYPES = [
+  'ひったくり', '車上ねらい', '部品ねらい', '自動販売機ねらい',
+  '自動車盗', 'オートバイ盗', '自転車盗'
+];
+const CRIME_COLORS = {
+  'ひったくり':       '#ef4444',
+  '車上ねらい':       '#f97316',
+  '部品ねらい':       '#eab308',
+  '自動販売機ねらい': '#22c55e',
+  '自動車盗':         '#3b82f6',
+  'オートバイ盗':     '#a855f7',
+  '自転車盗':         '#14b8a6'
+};
+const MONTHS = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+
+let year = '';
+const charts = {};
+
+// =====================================================================
+//  Boot
+// =====================================================================
+document.addEventListener('DOMContentLoaded', () => {
+  if (!window.CRIMES_DATA) {
+    document.getElementById('no-data').style.display = 'block';
+    document.getElementById('dashboard').style.display = 'none';
+    return;
+  }
+  const D = window.CRIMES_DATA;
+  year = D.meta.years[D.meta.years.length - 1];
+
+  document.getElementById('header-meta').innerHTML =
+    `更新: ${D.meta.updated}<br>出典: <a href="${D.meta.source_url}" target="_blank" rel="noopener" style="color:inherit">群馬県警察</a>`;
+
+  buildTabs();
+  renderAll();
+});
+
+// =====================================================================
+//  Year Tabs
+// =====================================================================
+function buildTabs() {
+  const D = window.CRIMES_DATA;
+  const wrap = document.getElementById('year-tabs');
+  wrap.innerHTML = '';
+  D.meta.years.forEach(y => {
+    const btn = document.createElement('button');
+    btn.className = 'year-tab' + (y === year ? ' active' : '');
+    btn.textContent = D.meta.year_labels[y] || y;
+    btn.dataset.year = y;
+    btn.addEventListener('click', () => {
+      year = y;
+      wrap.querySelectorAll('.year-tab').forEach(b => b.classList.toggle('active', b.dataset.year === y));
+      renderAll();
+    });
+    wrap.appendChild(btn);
+  });
+}
+
+// =====================================================================
+//  Helpers
+// =====================================================================
+const fmt = n => Number(n).toLocaleString('ja-JP');
+
+function destroyChart(id) {
+  if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+}
+
+function prevYear() {
+  const D = window.CRIMES_DATA;
+  const i = D.meta.years.indexOf(year);
+  return i > 0 ? D.meta.years[i - 1] : null;
+}
+
+// =====================================================================
+//  Render All
+// =====================================================================
+function renderAll() {
+  renderSummary();
+  renderDonut();
+  renderYearly();
+  renderMonthly();
+  renderHourly();
+  renderPlace();
+  renderStation();
+  renderCity();
+}
+
+// =====================================================================
+//  Summary Cards
+// =====================================================================
+function renderSummary() {
+  const D = window.CRIMES_DATA;
+  const yd = D.yearly[year] || {};
+  const total = yd.total || 0;
+  const py = prevYear();
+  const ptotal = py ? (D.yearly[py]?.total || 0) : null;
+
+  // Top crime type
+  let topType = '', topCnt = 0;
+  CRIME_TYPES.forEach(t => { if ((yd[t] || 0) > topCnt) { topCnt = yd[t]; topType = t; } });
+
+  // Top city
+  const cities = D.by_city[year] || {};
+  let topCity = '', topCityCnt = 0;
+  Object.entries(cities).forEach(([c, d]) => {
+    if ((d.total || 0) > topCityCnt) { topCityCnt = d.total; topCity = c; }
+  });
+
+  const diff = ptotal !== null ? total - ptotal : null;
+  const diffStr = diff === null ? '' : (diff >= 0 ? `▲${fmt(Math.abs(diff))}件 (前年比)` : `▼${fmt(Math.abs(diff))}件 (前年比)`);
+  const diffCls = diff === null ? 'ch-flat' : diff > 0 ? 'ch-up' : 'ch-down';
+
+  const cards = [
+    { label: '街頭犯罪 総件数', val: `${fmt(total)}件`, change: diffStr, cls: diffCls },
+    { label: '最多 犯罪種別',   val: topType || '—', change: `${fmt(topCnt)}件`, cls: 'ch-flat', med: true },
+    { label: '最多 市区町村',   val: topCity || '—', change: topCity ? `${fmt(topCityCnt)}件` : '', cls: 'ch-flat', med: true },
+  ];
+
+  document.getElementById('summary-cards').innerHTML = cards.map(c => `
+    <div class="card">
+      <div class="sum-label">${c.label}</div>
+      <div class="sum-value${c.med ? ' medium' : ''}">${c.val}</div>
+      <div class="sum-change ${c.cls}">${c.change}</div>
+    </div>
+  `).join('');
+}
+
+// =====================================================================
+//  Donut
+// =====================================================================
+function renderDonut() {
+  destroyChart('donut');
+  const D = window.CRIMES_DATA;
+  const yd = D.yearly[year] || {};
+  const total = yd.total || 0;
+  const vals   = CRIME_TYPES.map(t => yd[t] || 0);
+  const colors = CRIME_TYPES.map(t => CRIME_COLORS[t]);
+
+  const ctx = document.getElementById('chart-donut').getContext('2d');
+  charts.donut = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: CRIME_TYPES,
+      datasets: [{ data: vals, backgroundColor: colors, borderWidth: 2, borderColor: '#fff', hoverOffset: 8 }]
+    },
+    options: {
+      responsive: true, cutout: '62%',
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => `${c.label}: ${fmt(c.parsed)}件 (${total > 0 ? ((c.parsed/total)*100).toFixed(1) : 0}%)` } }
+      }
+    }
+  });
+
+  document.getElementById('donut-total').textContent = fmt(total);
+
+  document.getElementById('donut-legend').innerHTML = CRIME_TYPES.map((t, i) => {
+    const cnt = vals[i];
+    const pct = total > 0 ? ((cnt / total) * 100).toFixed(1) : '0.0';
+    return `<div class="legend-row">
+      <div class="legend-dot" style="background:${colors[i]}"></div>
+      <span class="legend-name">${t}</span>
+      <span class="legend-cnt">${fmt(cnt)}</span>
+      <span class="legend-pct">${pct}%</span>
+    </div>`;
+  }).join('');
+}
+
+// =====================================================================
+//  Yearly Stacked Bar
+// =====================================================================
+function renderYearly() {
+  destroyChart('yearly');
+  const D = window.CRIMES_DATA;
+  const labels = D.meta.years.map(y => y);   // short labels: H30, R1 …
+
+  const datasets = CRIME_TYPES.map(type => ({
+    label: type,
+    data: D.meta.years.map(y => (D.yearly[y] || {})[type] || 0),
+    backgroundColor: CRIME_COLORS[type],
+    stack: 'stack'
+  }));
+
+  const ctx = document.getElementById('chart-yearly').getContext('2d');
+  charts.yearly = new Chart(ctx, {
+    type: 'bar',
+    data: { labels, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          mode: 'index',
+          callbacks: { footer: items => `合計: ${fmt(items.reduce((s, i) => s + i.parsed.y, 0))}件` }
+        }
+      },
+      scales: {
+        x: { stacked: true, ticks: { font: { size: 11 } } },
+        y: { stacked: true, ticks: { font: { size: 10 }, callback: v => v >= 1000 ? `${(v/1000).toFixed(0)}k` : v } }
+      }
+    }
+  });
+}
+
+// =====================================================================
+//  Monthly Bar
+// =====================================================================
+function renderMonthly() {
+  destroyChart('monthly');
+  const D = window.CRIMES_DATA;
+  const mo = D.monthly[year] || {};
+  const vals = Array.from({length: 12}, (_, i) => mo[String(i + 1)] || 0);
+  const max  = Math.max(...vals);
+  const ACCENT = '#3b82f6';
+
+  const ctx = document.getElementById('chart-monthly').getContext('2d');
+  charts.monthly = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: MONTHS,
+      datasets: [{
+        data: vals,
+        backgroundColor: vals.map(v => v === max && max > 0 ? '#ef4444' : ACCENT),
+        borderRadius: 4, borderSkipped: false
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => `${fmt(c.parsed.y)}件` } }
+      },
+      scales: {
+        x: { ticks: { font: { size: 11 } } },
+        y: { beginAtZero: true, ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+// =====================================================================
+//  Hourly Bar
+// =====================================================================
+function renderHourly() {
+  destroyChart('hourly');
+  const D = window.CRIMES_DATA;
+  const ho = D.hourly[year] || {};
+  const vals = Array.from({length: 24}, (_, i) => ho[String(i)] || 0);
+  const max  = Math.max(...vals);
+
+  const ctx = document.getElementById('chart-hourly').getContext('2d');
+  charts.hourly = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: Array.from({length: 24}, (_, i) => `${i}時`),
+      datasets: [{
+        data: vals,
+        backgroundColor: vals.map(v => v === max && max > 0 ? '#f97316' : '#94a3b8'),
+        borderRadius: 3, borderSkipped: false
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => `${fmt(c.parsed.y)}件` } }
+      },
+      scales: {
+        x: { ticks: { font: { size: 9 }, maxRotation: 0 } },
+        y: { beginAtZero: true, ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+// =====================================================================
+//  Place (Horizontal Bar via Chart.js)
+// =====================================================================
+function renderPlace() {
+  destroyChart('place');
+  const D = window.CRIMES_DATA;
+  const pd = D.by_place[year] || {};
+  const sorted = Object.entries(pd).sort((a, b) => b[1] - a[1]).slice(0, 10);
+
+  const truncate = s => s.length > 12 ? s.slice(0, 12) + '…' : s;
+
+  const ctx = document.getElementById('chart-place').getContext('2d');
+  charts.place = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: sorted.map(([k]) => truncate(k)),
+      datasets: [{
+        data: sorted.map(([, v]) => v),
+        backgroundColor: '#a855f7', borderRadius: 4
+      }]
+    },
+    options: {
+      indexAxis: 'y', responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => `${fmt(c.parsed.x)}件` } }
+      },
+      scales: {
+        x: { beginAtZero: true, ticks: { font: { size: 10 } } },
+        y: { ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+// =====================================================================
+//  Station (HTML bars)
+// =====================================================================
+function renderStation() {
+  const D = window.CRIMES_DATA;
+  const sd = D.by_station[year] || {};
+  const sorted = Object.entries(sd).sort((a, b) => b[1] - a[1]).slice(0, 15);
+  const max = sorted.length > 0 ? sorted[0][1] : 1;
+  const COLOR = '#14b8a6';
+
+  document.getElementById('station-bars').innerHTML = sorted.map(([name, cnt]) => `
+    <div class="hbar-row">
+      <div class="hbar-lbl">${name}</div>
+      <div class="hbar-track">
+        <div class="hbar-fill" style="width:${(cnt / max * 100).toFixed(1)}%; background:${COLOR}"></div>
+      </div>
+      <div class="hbar-cnt">${fmt(cnt)}</div>
+    </div>
+  `).join('');
+}
+
+// =====================================================================
+//  City Table
+// =====================================================================
+function renderCity() {
+  const D = window.CRIMES_DATA;
+  const cd = D.by_city[year] || {};
+  const sorted = Object.entries(cd)
+    .map(([city, d]) => [city, d.total || 0])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 15);
+
+  document.getElementById('city-tbody').innerHTML = sorted.map(([city, cnt], i) => {
+    const r = i + 1;
+    const cls = r === 1 ? 'r1' : r === 2 ? 'r2' : r === 3 ? 'r3' : '';
+    return `<tr>
+      <td><span class="rank-num ${cls}">${r}</span></td>
+      <td>${city}</td>
+      <td>${fmt(cnt)}</td>
+    </tr>`;
+  }).join('');
+}
+</script>
+</body>
+</html>
